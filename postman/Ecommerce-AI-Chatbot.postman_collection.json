@@ -1,0 +1,320 @@
+{
+  "info": {
+    "_postman_id": "318b4bd4-106a-478a-a8df-b82629783f69",
+    "name": "Ecommerce AI Chatbot",
+    "description": "Smoke-test the authenticated AI chat, product search and product details, order tracking and analytics, and chat history. Set userEmail and userPassword to an existing user account before running. Update the product query to match products in your MongoDB catalog.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{userToken}}",
+        "type": "string"
+      }
+    ]
+  },
+  "item": [
+    {
+      "name": "1. Sign in",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "auth": {
+          "type": "noauth"
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"email\": \"{{userEmail}}\",\n  \"password\": \"{{userPassword}}\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": "{{baseUrl}}/api/auth/login",
+        "description": "Authenticates the configured user and saves the returned JWT as userToken."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Login succeeds and returns a bearer token', function () {",
+              "    pm.response.to.have.status(200);",
+              "    const responseBodyJson = pm.response.json();",
+              "    pm.expect(responseBodyJson.success).to.eql(true);",
+              "    pm.expect(responseBodyJson.token).to.be.a('string').and.not.empty;",
+              "    pm.collectionVariables.set('userToken', responseBodyJson.token);",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "2. Chat - detect intent and search products",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"message\": \"{{productQuery}}\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": "{{baseUrl}}/api/ai/chat",
+        "description": "Exercises message validation, intent extraction, and catalog search. Saves chatId and the first returned productId for following requests."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Chat detects product-search intent and returns product lists', function () {",
+              "    pm.response.to.have.status(200);",
+              "    const responseBodyJson = pm.response.json();",
+              "    pm.expect(responseBodyJson.success).to.eql(true);",
+              "    pm.expect(responseBodyJson.type).to.eql('product_search');",
+              "    pm.expect(responseBodyJson.intent).to.be.an('object');",
+              "    pm.expect(responseBodyJson.intent).to.have.property('category');",
+              "    pm.expect(responseBodyJson.intent).to.have.property('brand');",
+              "    pm.expect(responseBodyJson.intent).to.have.property('color');",
+              "    pm.expect(responseBodyJson.intent).to.have.property('budget');",
+              "    pm.expect(responseBodyJson.products).to.be.an('array');",
+              "    pm.expect(responseBodyJson.alternatives).to.be.an('array');",
+              "    pm.expect(responseBodyJson.chatId).to.be.a('string');",
+              "    pm.collectionVariables.set('chatId', responseBodyJson.chatId);",
+              "    const alternativeProducts = responseBodyJson.alternatives.flatMap(function (alternative) {",
+              "        return Array.isArray(alternative.products) ? alternative.products : [];",
+              "    });",
+              "    const product = responseBodyJson.products[0] || alternativeProducts[0];",
+              "    if (product && product._id) {",
+              "        pm.collectionVariables.set('productId', String(product._id));",
+              "    }",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "3. Product details - chatbot card click",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "auth": {
+          "type": "noauth"
+        },
+        "url": "{{baseUrl}}/api/products/guest/productdetails/{{productId}}",
+        "description": "Fetches full catalog details for the product _id returned by the chatbot. If no result was returned, set productId manually to an existing MongoDB product ID."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Product details are returned for a chatbot result', function () {",
+              "    pm.response.to.have.status(200);",
+              "    const responseBodyJson = pm.response.json();",
+              "    pm.expect(responseBodyJson.success).to.eql(true);",
+              "    pm.expect(responseBodyJson.product).to.be.an('object');",
+              "    pm.expect(responseBodyJson.product).to.have.property('name');",
+              "    pm.expect(responseBodyJson.product).to.have.property('price');",
+              "    pm.expect(responseBodyJson.product).to.have.property('description');",
+              "    pm.expect(responseBodyJson.product).to.have.property('imgurl');",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "4. Chat - track latest order",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"message\": \"track my latest order\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": "{{baseUrl}}/api/ai/chat",
+        "description": "Checks user-scoped order tracking. The API returns a successful response with order=null when this account has no orders."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Order tracking returns a user-scoped tracking response', function () {",
+              "    pm.response.to.have.status(200);",
+              "    const responseBodyJson = pm.response.json();",
+              "    pm.expect(responseBodyJson.success).to.eql(true);",
+              "    pm.expect(responseBodyJson.type).to.eql('order_tracking');",
+              "    pm.expect(responseBodyJson.reply).to.be.a('string').and.not.empty;",
+              "    pm.expect(responseBodyJson).to.have.property('order');",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "5. Chat - order analytics",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"message\": \"show my order analytics and total spending\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": "{{baseUrl}}/api/ai/chat",
+        "description": "Verifies order counts and spending totals for the authenticated user."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Order analytics includes counts and spending', function () {",
+              "    pm.response.to.have.status(200);",
+              "    const responseBodyJson = pm.response.json();",
+              "    pm.expect(responseBodyJson.success).to.eql(true);",
+              "    pm.expect(responseBodyJson.type).to.eql('order_analytics');",
+              "    pm.expect(responseBodyJson.analytics).to.be.an('object');",
+              "    pm.expect(responseBodyJson.analytics.totalOrders).to.be.a('number');",
+              "    pm.expect(responseBodyJson.analytics.totalSpent).to.be.a('number');",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "6. Chat history - list",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{baseUrl}}/api/ai/history",
+        "description": "Lists the authenticated user's recent chat messages."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Chat history returns an array of saved chats', function () {",
+              "    pm.response.to.have.status(200);",
+              "    const responseBodyJson = pm.response.json();",
+              "    pm.expect(responseBodyJson.success).to.eql(true);",
+              "    pm.expect(responseBodyJson.count).to.be.a('number');",
+              "    pm.expect(responseBodyJson.chats).to.be.an('array');",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "7. Chat history - delete product-search chat",
+      "request": {
+        "method": "DELETE",
+        "header": [],
+        "url": "{{baseUrl}}/api/ai/history/{{chatId}}",
+        "description": "Deletes the product-search chat created by request 2. Run requests in order."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('The saved chat can be deleted', function () {",
+              "    pm.response.to.have.status(200);",
+              "    const responseBodyJson = pm.response.json();",
+              "    pm.expect(responseBodyJson.success).to.eql(true);",
+              "});"
+            ]
+          }
+        }
+      ]
+    }
+  ],
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:3000",
+      "type": "string"
+    },
+    {
+      "key": "userEmail",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "userPassword",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "userToken",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "productQuery",
+      "value": "show me black shoes under 5000",
+      "type": "string"
+    },
+    {
+      "key": "productId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "chatId",
+      "value": "",
+      "type": "string"
+    }
+  ]
+}
